@@ -2,43 +2,73 @@ package main
 
 import (
 	"fmt"
+	"math/big"
 	"sync"
 	"time"
 )
 
+type Job struct {
+	start int64
+	end int64
+}
 
-func infiniteCount(thing string) {
-	for i := 1; i <= 10; i++ {
-		fmt.Println(i, thing)
-		time.Sleep(time.Second * 1)
+func check(err error) {
+	if err!=nil {
+		panic(err)
 	}
 }
 
-func countWithChannel(thing string, c chan string) {
-	for i := 1; i <= 10; i++ {
-		fmt.Println("count with channel is executing")
-		c <- thing
-		time.Sleep(time.Second * 1)
-	}
-	close(c)
+func timeExecution(start time.Time, name string) {
+	elapsed := time.Since(start)
+	fmt.Printf("%s took %s\n", name, elapsed)
 }
+
+func calculateSum(start, end int64, sums chan int64) {
+	sum := int64(0)
+	for i := start + 1; i <= end; i++ {
+		sum += i
+	}
+	sums <- sum
+}
+
 
 func main() {
+
+	defer timeExecution(time.Now(), "Sum of numbers with goroutines")
+	
+	const sumToCalculateUpTo int64 = 1_000_000_000
+
 	var wg sync.WaitGroup
-	c := make(chan string, 2)
+  	var add big.Int	
+	sumToCalculateUpToBigInt := big.NewInt(int64(sumToCalculateUpTo))
+	sumToCalculateUpToPlusOne := add.Add(sumToCalculateUpToBigInt, big.NewInt(1))
+	divisor := sumToCalculateUpToBigInt.Mul(sumToCalculateUpToPlusOne, sumToCalculateUpToBigInt)
+	sum := divisor.Div(divisor, big.NewInt(2))
+	fmt.Println("Sum of natural numbers1: ", sum)
 
-	wg.Go(func(){
-		c <- "Hello world"
-		c <- "Hi"
-	})
+
+	const numJobs int64 = 1000000
+	sums := make(chan int64, numJobs)
+
+
+	rng := sumToCalculateUpTo / numJobs
+	for j := range numJobs {
+		wg.Go(func(){
+			start := j * rng
+			end := start + rng
+			calculateSum(start, end, sums)
+		})
+	}
 	wg.Wait()
+	close(sums)
 
-	fmt.Println(len(c))
+	
+	total_sum := big.NewInt(0)
+	for sum := range sums {
+		total_sum.Add(total_sum, big.NewInt(sum))
+	}
 
-	msg := <- c
-	fmt.Println(msg)
 
-	msg = <- c
-	fmt.Println(msg)
-
+	fmt.Println("Sum of natural numbers2: ", total_sum)
+	fmt.Printf("real sum is equal to goroutine sum: %v\n", sum.Cmp(total_sum)==0)
 }
