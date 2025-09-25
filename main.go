@@ -1,74 +1,97 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
-	"math/big"
+	"log"
+	"os"
+	"path/filepath"
+
 	"sync"
 	"time"
 )
 
-type Job struct {
-	start int64
-	end int64
-}
-
-func check(err error) {
-	if err!=nil {
-		panic(err)
-	}
-}
+const ROOT_FOLDER = "data"
 
 func timeExecution(start time.Time, name string) {
 	elapsed := time.Since(start)
 	fmt.Printf("%s took %s\n", name, elapsed)
 }
 
-func calculateSum(start, end int64, sums chan int64) {
-	sum := int64(0)
-	for i := start + 1; i <= end; i++ {
-		sum += i
+func countWordsInFile(filePath string) (int, error) {
+	file, err := os.Open(filePath)
+	if err!=nil {
+		return -1, err
 	}
-	sums <- sum
+
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	scanner.Split(bufio.ScanWords)
+
+	wordCount := 0
+	for scanner.Scan() {
+		wordCount++
+	}
+	return wordCount, nil
 }
 
+func countWordsInFileWithChan(filePath string, wordCounts chan int) error {
+	file, err := os.Open(filePath)
+	if err!=nil {
+		return err
+	}
+	defer file.Close()
+
+	scanner := bufio.NewScanner(file)
+	scanner.Split(bufio.ScanWords)
+
+	wordCount := 0
+	for scanner.Scan() {
+		wordCount++
+	}
+
+	wordCounts <- wordCount
+
+	return nil
+}
 
 func main() {
-
-	defer timeExecution(time.Now(), "Sum of numbers with goroutines")
-	
-	const sumToCalculateUpTo int64 = 1_000_000_000
+	defer timeExecution(time.Now(), "Reading files")
 
 	var wg sync.WaitGroup
-  	var add big.Int	
-	sumToCalculateUpToBigInt := big.NewInt(int64(sumToCalculateUpTo))
-	sumToCalculateUpToPlusOne := add.Add(sumToCalculateUpToBigInt, big.NewInt(1))
-	divisor := sumToCalculateUpToBigInt.Mul(sumToCalculateUpToPlusOne, sumToCalculateUpToBigInt)
-	sum := divisor.Div(divisor, big.NewInt(2))
-	fmt.Println("Sum of natural numbers1: ", sum)
 
+	dirs , err := os.ReadDir(ROOT_FOLDER)
+	if err!=nil {
+		log.Fatalln(err.Error())
+	}
 
-	const numJobs int64 = 1000000
-	sums := make(chan int64, numJobs)
+	countedWords := make(chan int, len(dirs))
+	errc := make(chan error, len(dirs))
 
-
-	rng := sumToCalculateUpTo / numJobs
-	for j := range numJobs {
+	for _, dir := range dirs {
+		l_dir := dir
 		wg.Go(func(){
-			start := j * rng
-			end := start + rng
-			calculateSum(start, end, sums)
+			path := filepath.Join(ROOT_FOLDER, l_dir.Name())
+			err := countWordsInFileWithChan(path, countedWords)
+			if err!=nil {
+				errc <- err
+			}
 		})
 	}
 	wg.Wait()
-	close(sums)
+	close(errc)
+	close(countedWords)
 
-	
-	total_sum := big.NewInt(0)
-	for sum := range sums {
-		total_sum.Add(total_sum, big.NewInt(sum))
+	var totalCount int
+	for wordCount := range countedWords {
+		totalCount += wordCount 
 	}
 
+	fmt.Println("Total word count: ", totalCount)
 
-	fmt.Println("Sum of natural numbers2: ", total_sum)
-	fmt.Printf("real sum is equal to goroutine sum: %v\n", sum.Cmp(total_sum)==0)
+
+	for err := range errc {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+	}
 }
