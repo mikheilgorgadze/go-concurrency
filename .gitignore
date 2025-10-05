@@ -1,3 +1,6 @@
 *.txt
 cmd/web_crawler/quotes.toscrape.com
+cmd/image_thumbnailer/.venv/
+cmd/image_thumbnailer/test_images/
+cmd/image_thumbnailer/resized_images/
 
