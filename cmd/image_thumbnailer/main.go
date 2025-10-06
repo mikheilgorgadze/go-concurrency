@@ -8,9 +8,14 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"golang.org/x/image/draw"
 )
+
+type Task struct {
+	InputPath, OutputPath string
+}
 
 func processImage(inputPath, outputPath string) error {
 	input, err := os.Open(inputPath)
@@ -78,17 +83,35 @@ func main() {
 		log.Fatalf("Error occured while reading images directory: %s\n", err.Error())
 	}
 
-	for i, entry := range entries {
+	const NUM_JOBS = 20
 
-		if !entry.IsDir() {
-			inputPath := filepath.Join(inputDir, entry.Name())
-			outputPath  := filepath.Join(outputDir, fmt.Sprintf("resized_image-%d", i))
+	var wg sync.WaitGroup
+	jobs := make(chan Task, 200)
 
-			log.Printf("Processing file: %s\n", inputPath)
-			if err := processImage(inputPath, outputPath); err!=nil {
-				log.Fatalf("Failed processing image %s: %v\n", inputPath, err)
+	for range NUM_JOBS {
+		wg.Go(func(){
+			for job := range jobs {
+				log.Printf("Processing file: %s\n", job.InputPath)
+				if err := processImage(job.InputPath, job.OutputPath); err!=nil {
+					log.Fatalf("Failed processing image %s: %v\n", job.InputPath, err)
+				}
+			}		
+		})
+	}
+
+	go func() {
+		for i, entry := range entries {
+			if !entry.IsDir() {
+				inputPath := filepath.Join(inputDir, entry.Name())
+				outputPath  := filepath.Join(outputDir, fmt.Sprintf("resized_image-%d", i))
+				task := Task{InputPath: inputPath, OutputPath: outputPath}
+				jobs <- task
 			}
 		}
-	}
+		close(jobs)
+	}()
+
+
+	wg.Wait()
 	
 }
